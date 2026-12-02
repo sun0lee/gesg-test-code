@@ -1,0 +1,45 @@
+# Java / Maven
+target/
+*.class
+
+# IDE
+.idea/
+.vscode/
+*.iml
+.metadata/
+.settings/
+
+# Logs
+*.log
+logs/
+
+# Local configuration and credentials
+.env
+.env.*
+gesg.properties
+*wallet*
+Wallet*/
+*.p12
+*.jks
+*.key
+*.pem
+
+# Local result data
+output/
+data/
+*.parquet
+
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+venv/
+
+# Temporary backup files
+*_back
+*.bak
+*.old
+
+# OS
+.DS_Store
+Thumbs.db
