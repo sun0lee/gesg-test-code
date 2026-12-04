@@ -29,6 +29,7 @@ public enum EJob {
 	, ESG330 ("Biz Applied HW1F Model Parameter")
 
 	, ESG340 ("HW1F Discount Rate Scenario of Biz TermStructure")
+	, ESG342 ("HW1F Discount Rate Scenario of Biz TermStructure - parquet write test")
 	, ESG350 ("HW1F Bond Yield Scenario of Biz TermStructure")
 	, ESG360 ("Validation for Random number of HW1F Scenario")
 	, ESG370 ("Validation for Market Consistency of HW1F Scenario")

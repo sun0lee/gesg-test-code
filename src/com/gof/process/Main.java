@@ -402,7 +402,7 @@ public class Main {
 		jobList.clear();
 //////		jobList.add("110");
 //		jobList.add("120");
-//		jobList.add("130");
+		jobList.add("130");
 //		jobList.add("140");
 //		jobList.add("150"); // E_IR_CURVE_SPOT (BASE_TENOR)
 ////		jobList.add("151");
@@ -417,9 +417,9 @@ public class Main {
 //		jobList.add("270"); //E_IR_DCNT_RATE (FULL TENOR)
 //		jobList.add("271");
 //		jobList.add("280"); 
-		jobList.add("310");
-		jobList.add("320");
-		jobList.add("330"); // E_IR_PARAM_HW_CALC-> E_IR_PARAM_HW_BIZ
+//		jobList.add("310");
+//		jobList.add("320");
+//		jobList.add("330"); // E_IR_PARAM_HW_CALC-> E_IR_PARAM_HW_BIZ
 //		jobList.add("340"); // 확률론 시나리오 생성 E_IR_DCNT_SCE_STO_BIZ
 //		jobList.add("350"); // 확률론 수익률 생성 
 //		jobList.add("360"); // 난수 적정
@@ -1732,8 +1732,8 @@ public class Main {
 			log.info("IrParamModel: {}", modelMstMap.toString());
 
 			Map<String, Map<String, Map<Integer, IrParamSw>>> totalSwMap = new LinkedHashMap<String, Map<String, Map<Integer, IrParamSw>>>();
-//			totalSwMap.put("KICS",  kicsSwMap);
-			totalSwMap.put("IFRS",  ifrsSwMap);
+			totalSwMap.put("KICS",  kicsSwMap);
+//			totalSwMap.put("IFRS",  ifrsSwMap);
 //			totalSwMap.put("IBIZ",  ibizSwMap);
 //			totalSwMap.put("SAAS",  saasSwMap);
 
@@ -1927,9 +1927,93 @@ public class Main {
 		}
 	}
 
+	// parquet write test
 	private static void job342() {
 		if(jobList.contains("342")) {
+			session.beginTransaction();
+			CoJobInfo jobLog = startJogLog(EJob.ESG342);
 
+			String irModelId = argInDBMap.getOrDefault("HW_MODE", "HW1F").trim().toUpperCase();
+
+			List<IrParamModel> modelMst = IrParamModelDao.getParamModelList(irModelId);
+			Map<String, IrParamModel> modelMstMap = modelMst.stream().collect(Collectors.toMap(IrParamModel::getIrCurveId, Function.identity()));
+			log.info("IrParamModel: {}", modelMstMap.toString());
+
+			Map<String, Map<String, Map<Integer, IrParamSw>>> totalSwMap = new LinkedHashMap<String, Map<String, Map<Integer, IrParamSw>>>();
+			totalSwMap.put("KICS",  kicsSwMap);
+//			totalSwMap.put("IFRS",  ifrsSwMap);
+//			totalSwMap.put("IBIZ",  ibizSwMap);
+//			totalSwMap.put("SAAS",  saasSwMap);
+
+
+			try {
+				// delete 
+
+				// 시나리오 생성 
+				for(Map.Entry<String, Map<String, Map<Integer, IrParamSw>>> biz : totalSwMap.entrySet()) {
+
+					for(Map.Entry<String, Map<Integer, IrParamSw>> curveSwMap : biz.getValue().entrySet()) {
+						for(Map.Entry<Integer, IrParamSw> swSce : curveSwMap.getValue().entrySet()) {
+
+//							if(!biz.getKey().equals("KICS") || !swSce.getKey().equals(1)) continue;
+							log.info("[{}] BIZ: [{}], IR_CURVE_ID: [{}], IR_CURVE_SCE_NO: [{}]", jobLog.getJobId(), biz.getKey(), curveSwMap.getKey(), swSce.getKey());
+							
+							// hw1fResult 생성 
+							Map<String, List<?>> hw1fResult = Esg340_BizScenHw1f.createScenHw1f(bssd, biz.getKey(), irModelId, curveSwMap.getKey(), swSce.getKey(), biz.getValue(), modelMstMap, projectionYear);
+
+							@SuppressWarnings("unchecked")
+							List<IrDcntSceStoBiz> stoSceList = (List<IrDcntSceStoBiz>) hw1fResult.get("SCE");
+							@SuppressWarnings("unchecked")
+							List<IrParamHwRnd>    randHwList = (List<IrParamHwRnd>) hw1fResult.get("RND");
+
+							TreeMap<Integer, TreeMap<Integer, Double>> stoSceMap = new TreeMap<Integer, TreeMap<Integer, Double>>();
+							stoSceMap = stoSceList.stream().collect(Collectors.groupingBy(s -> Integer.valueOf(s.getMatCd().substring(1))
+													               , TreeMap::new, Collectors.toMap(s -> Integer.valueOf(s.getSceNo()), IrDcntSceStoBiz::getFwdRate, (k, v) -> k, TreeMap::new)));
+
+							Esg340_BizScenHw1f.createQuantileValue(bssd, biz.getKey(), irModelId, curveSwMap.getKey(), swSce.getKey(), stoSceMap).forEach(s -> session.save(s));
+
+							int sceCnt = 1;
+							for (IrDcntSceStoBiz sce : stoSceList) {
+								session.save(sce);
+								if (sceCnt % 50 == 0) {
+									session.flush();
+									session.clear();
+								}
+								if (sceCnt % logSize == 0) {
+									log.info("Stochastic TermStructure of [{}] [BIZ: {}, ID: {}, SCE: {}] is processed {}/{} in Job:[{}]", irModelId, biz.getKey(), curveSwMap.getKey(), swSce.getKey(), sceCnt, stoSceList.size(), jobLog.getJobId());
+								}
+								sceCnt++;
+							}
+
+
+							if(biz.getKey().equals("KICS")) {
+								int rndCnt = 1;
+								for (IrParamHwRnd rnd : randHwList) {
+									session.save(rnd);
+									if (rndCnt % 50 == 0) {
+										session.flush();
+										session.clear();
+									}
+									if (rndCnt % logSize == 0) {
+										log.info("Stochastic Random Number of [{}] [BIZ: {}, ID: {}, SCE: {}] is processed {}/{} in Job:[{}]", irModelId, biz.getKey(), curveSwMap.getKey(), swSce.getKey(), rndCnt, randHwList.size(), jobLog.getJobId());
+									}
+									rndCnt++;
+								}
+							}
+
+							session.flush();
+							session.clear();
+						}
+					}
+				}
+				completeJob("SUCCESS", jobLog);
+
+			} catch (Exception e) {
+				log.error("ERROR: {}", e);
+				completeJob("ERROR", jobLog);
+			}
+			session.saveOrUpdate(jobLog);
+			session.getTransaction().commit();
 		}
 	}
 

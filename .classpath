@@ -2,7 +2,6 @@
 <classpath>
 	<classpathentry kind="con" path="org.eclipse.jdt.launching.JRE_CONTAINER/org.eclipse.jdt.internal.debug.ui.launcher.StandardVMType/JavaSE-17">
 		<attributes>
-			<attribute name="module" value="true"/>
 			<attribute name="maven.pomderived" value="true"/>
 		</attributes>
 	</classpathentry>
@@ -42,9 +41,7 @@
 	<classpathentry kind="lib" path="D:/esgLib/mchange-commons-java-0.2.11.jar"/>
 	<classpathentry kind="lib" path="D:/esgLib/moeaframework-2.13.jar"/>
 	<classpathentry kind="lib" path="D:/esgLib/netlib-java-1.1.jar"/>
-	<classpathentry kind="lib" path="D:/esgLib/slf4j-api-1.7.26.jar"/>
 	<classpathentry kind="lib" path="D:/esgLib/ssj-3.3.1.jar"/>
-	<classpathentry kind="lib" path="D:/esgLib/tibero6-jdbc.jar"/>
 	<classpathentry kind="lib" path="D:/esgLib/ucp.jar"/>
 	<classpathentry kind="con" path="org.eclipse.m2e.MAVEN2_CLASSPATH_CONTAINER">
 		<attributes>

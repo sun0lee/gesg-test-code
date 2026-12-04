@@ -19,6 +19,34 @@
     <artifactId>jaxb-runtime</artifactId>
     <version>2.3.2</version>
 </dependency>
+<dependency>
+    <groupId>org.apache.parquet</groupId>
+    <artifactId>parquet-avro</artifactId>
+    <version>1.17.1</version>
+</dependency>
+<dependency>
+    <groupId>org.apache.hadoop</groupId>
+    <artifactId>hadoop-common</artifactId>
+    <version>3.3.0</version>
+    <exclusions>
+        <!-- SLF4J의 구형 Log4j 1.x 바인딩 제거 -->
+        <exclusion>
+            <groupId>org.slf4j</groupId>
+            <artifactId>slf4j-log4j12</artifactId>
+        </exclusion>
+
+        <!-- Log4j 1.x 구현체 제거 -->
+        <exclusion>
+            <groupId>log4j</groupId>
+            <artifactId>log4j</artifactId>
+        </exclusion>
+    </exclusions>
+</dependency>
+<dependency>
+    <groupId>org.apache.logging.log4j</groupId>
+    <artifactId>log4j-1.2-api</artifactId>
+    <version>2.17.0</version>
+</dependency>
 </dependencies>
   <build>
     <sourceDirectory>src</sourceDirectory>
@@ -35,7 +63,7 @@
         <artifactId>maven-compiler-plugin</artifactId>
         <version>3.8.1</version>
         <configuration>
-          <release>11</release>
+          <release>17</release>
         </configuration>
       </plugin>
     </plugins>
