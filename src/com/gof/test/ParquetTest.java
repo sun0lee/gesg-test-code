@@ -13,15 +13,15 @@ public class ParquetTest {
     	
 
         // Hadoop Windows 경로 설정
-        System.setProperty("hadoop.home.dir", "C:\\hadoop");
-
-        System.out.println("hadoop.home.dir = "
-                + System.getProperty("hadoop.home.dir"));
-
-        System.out.println("winutils exists = "
-                + new java.io.File(
-                        "C:\\hadoop\\bin\\winutils.exe"
-                  ).exists());
+//        System.setProperty("hadoop.home.dir", "C:\\hadoop");
+//
+//        System.out.println("hadoop.home.dir = "
+//                + System.getProperty("hadoop.home.dir"));
+//
+//        System.out.println("winutils exists = "
+//                + new java.io.File(
+//                        "C:\\hadoop\\bin\\winutils.exe"
+//                  ).exists());
 
         IrDcntSceStoBiz sce1 = IrDcntSceStoBiz.builder()
                 .baseYymm("202612")

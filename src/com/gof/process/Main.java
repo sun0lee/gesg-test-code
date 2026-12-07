@@ -135,6 +135,7 @@ import com.gof.util.EsgConstant;
 import com.gof.util.FinUtils;
 import com.gof.util.HibernateUtil;
 import com.gof.util.StringUtil;
+import com.gof.util.ParquetResultWriter;
 
 import lombok.extern.slf4j.Slf4j;
 
@@ -223,6 +224,7 @@ public class Main {
 		job330();       // job 330: Biz Applied HW1F Model Parameter
 
 		job340();       // job 340: HW1F Discount Rate Scenario of Biz TermStructure
+		job342();       // job 342: HW1F Discount Rate Scenario to Parquet
 		job350();       // job 350: HW1F Bond Yield Scenario of Biz TermStructure
 		job360();       // job 360: Validation for Random number of HW1F Scenario
 		job370();       // job 370: Validation for Market Consistency of HW1F Scenario
@@ -402,7 +404,7 @@ public class Main {
 		jobList.clear();
 //////		jobList.add("110");
 //		jobList.add("120");
-		jobList.add("130");
+//		jobList.add("130");
 //		jobList.add("140");
 //		jobList.add("150"); // E_IR_CURVE_SPOT (BASE_TENOR)
 ////		jobList.add("151");
@@ -421,6 +423,7 @@ public class Main {
 //		jobList.add("320");
 //		jobList.add("330"); // E_IR_PARAM_HW_CALC-> E_IR_PARAM_HW_BIZ
 //		jobList.add("340"); // 확률론 시나리오 생성 E_IR_DCNT_SCE_STO_BIZ
+		jobList.add("342"); // 확률론 시나리오 생성 parquet write
 //		jobList.add("350"); // 확률론 수익률 생성 
 //		jobList.add("360"); // 난수 적정
 //		jobList.add("370");	// martingale test
@@ -1927,16 +1930,19 @@ public class Main {
 		}
 	}
 
-	// parquet write test
+	// parquet write job
 	private static void job342() {
 		if(jobList.contains("342")) {
 			session.beginTransaction();
 			CoJobInfo jobLog = startJogLog(EJob.ESG342);
 
 			String irModelId = argInDBMap.getOrDefault("HW_MODE", "HW1F").trim().toUpperCase();
+			// 출력 디렉토리는 CO_ESG_META(PARQUET_OUT_DIR)에서 설정 가능, 미설정 시 기본값 사용
+			String parquetOutDir = argInDBMap.getOrDefault("PARQUET_OUT_DIR", "./output/parquet").trim();
 
 			List<IrParamModel> modelMst = IrParamModelDao.getParamModelList(irModelId);
-			Map<String, IrParamModel> modelMstMap = modelMst.stream().collect(Collectors.toMap(IrParamModel::getIrCurveId, Function.identity()));
+			Map<String, IrParamModel> modelMstMap = modelMst.stream()
+					.collect(Collectors.toMap(IrParamModel::getIrCurveId, Function.identity()));
 			log.info("IrParamModel: {}", modelMstMap.toString());
 
 			Map<String, Map<String, Map<Integer, IrParamSw>>> totalSwMap = new LinkedHashMap<String, Map<String, Map<Integer, IrParamSw>>>();
@@ -1945,11 +1951,19 @@ public class Main {
 //			totalSwMap.put("IBIZ",  ibizSwMap);
 //			totalSwMap.put("SAAS",  saasSwMap);
 
+			try (ParquetResultWriter parquetWriter = ParquetResultWriter.forHw1f(parquetOutDir, bssd, irModelId)) {
 
-			try {
-				// delete 
+				// Quantile 검증 결과(IrValidSceSto)는 DB에 저장하므로 기존 데이터 삭제
+				int delNum3 = session.createQuery("delete IrValidSceSto a where baseYymm=:param1 and a.irModelId=:param2 and a.lastModifiedBy=:param3")
+									 .setParameter("param1", bssd)
+									 .setParameter("param2", irModelId)
+									 .setParameter("param3", Esg340_BizScenHw1f.jobId)
+									 .executeUpdate();
 
-				// 시나리오 생성 
+				log.info("[{}] has been Deleted in Job:[{}] [IR_MODEL_ID: {}, COUNT: {}]",
+						Process.toPhysicalName(IrValidSceSto.class.getSimpleName()), jobLog.getJobId(), irModelId, delNum3);
+
+				// 시나리오 생성 및 Parquet 작성
 				for(Map.Entry<String, Map<String, Map<Integer, IrParamSw>>> biz : totalSwMap.entrySet()) {
 
 					for(Map.Entry<String, Map<Integer, IrParamSw>> curveSwMap : biz.getValue().entrySet()) {
@@ -1957,48 +1971,36 @@ public class Main {
 
 //							if(!biz.getKey().equals("KICS") || !swSce.getKey().equals(1)) continue;
 							log.info("[{}] BIZ: [{}], IR_CURVE_ID: [{}], IR_CURVE_SCE_NO: [{}]", jobLog.getJobId(), biz.getKey(), curveSwMap.getKey(), swSce.getKey());
-							
-							// hw1fResult 생성 
-							Map<String, List<?>> hw1fResult = Esg340_BizScenHw1f.createScenHw1f(bssd, biz.getKey(), irModelId, curveSwMap.getKey(), swSce.getKey(), biz.getValue(), modelMstMap, projectionYear);
+
+							// Esg340 로직 그대로 재사용
+							Map<String, List<?>> hw1fResult = Esg340_BizScenHw1f.createScenHw1f(
+									bssd, biz.getKey(), irModelId, curveSwMap.getKey(), swSce.getKey(), biz.getValue(), modelMstMap, projectionYear);
 
 							@SuppressWarnings("unchecked")
 							List<IrDcntSceStoBiz> stoSceList = (List<IrDcntSceStoBiz>) hw1fResult.get("SCE");
 							@SuppressWarnings("unchecked")
 							List<IrParamHwRnd>    randHwList = (List<IrParamHwRnd>) hw1fResult.get("RND");
 
-							TreeMap<Integer, TreeMap<Integer, Double>> stoSceMap = new TreeMap<Integer, TreeMap<Integer, Double>>();
-							stoSceMap = stoSceList.stream().collect(Collectors.groupingBy(s -> Integer.valueOf(s.getMatCd().substring(1))
-													               , TreeMap::new, Collectors.toMap(s -> Integer.valueOf(s.getSceNo()), IrDcntSceStoBiz::getFwdRate, (k, v) -> k, TreeMap::new)));
+							// Quantile 검증 결과 계산 및 DB 저장 (필요 없으면 아래 4줄 주석 처리)
+							TreeMap<Integer, TreeMap<Integer, Double>> stoSceMap = stoSceList.stream()
+									.collect(Collectors.groupingBy(
+											s -> Integer.valueOf(s.getMatCd().substring(1)),
+											TreeMap::new,
+											Collectors.toMap(s -> Integer.valueOf(s.getSceNo()), IrDcntSceStoBiz::getFwdRate, (k, v) -> k, TreeMap::new)));
 
-							Esg340_BizScenHw1f.createQuantileValue(bssd, biz.getKey(), irModelId, curveSwMap.getKey(), swSce.getKey(), stoSceMap).forEach(s -> session.save(s));
+							Esg340_BizScenHw1f.createQuantileValue(bssd, biz.getKey(), irModelId, curveSwMap.getKey(), swSce.getKey(), stoSceMap)
+									.forEach(s -> session.save(s));
 
-							int sceCnt = 1;
-							for (IrDcntSceStoBiz sce : stoSceList) {
-								session.save(sce);
-								if (sceCnt % 50 == 0) {
-									session.flush();
-									session.clear();
-								}
-								if (sceCnt % logSize == 0) {
-									log.info("Stochastic TermStructure of [{}] [BIZ: {}, ID: {}, SCE: {}] is processed {}/{} in Job:[{}]", irModelId, biz.getKey(), curveSwMap.getKey(), swSce.getKey(), sceCnt, stoSceList.size(), jobLog.getJobId());
-								}
-								sceCnt++;
-							}
+							// 1) 시나리오 결과 Parquet Write
+							parquetWriter.writeSce(stoSceList);
+							log.info("Stochastic TermStructure of [{}] [BIZ: {}, ID: {}, SCE: {}] written to Parquet: [{}] rows in Job:[{}]",
+									irModelId, biz.getKey(), curveSwMap.getKey(), swSce.getKey(), stoSceList.size(), jobLog.getJobId());
 
-
-							if(biz.getKey().equals("KICS")) {
-								int rndCnt = 1;
-								for (IrParamHwRnd rnd : randHwList) {
-									session.save(rnd);
-									if (rndCnt % 50 == 0) {
-										session.flush();
-										session.clear();
-									}
-									if (rndCnt % logSize == 0) {
-										log.info("Stochastic Random Number of [{}] [BIZ: {}, ID: {}, SCE: {}] is processed {}/{} in Job:[{}]", irModelId, biz.getKey(), curveSwMap.getKey(), swSce.getKey(), rndCnt, randHwList.size(), jobLog.getJobId());
-									}
-									rndCnt++;
-								}
+							// 2) 난수 결과 Parquet Write (KICS 기준시나리오)
+							if(biz.getKey().equals("KICS") && randHwList != null && !randHwList.isEmpty()) {
+								parquetWriter.writeRnd(randHwList);
+								log.info("Stochastic Random Number of [{}] [BIZ: {}, ID: {}, SCE: {}] written to Parquet: [{}] rows in Job:[{}]",
+										irModelId, biz.getKey(), curveSwMap.getKey(), swSce.getKey(), randHwList.size(), jobLog.getJobId());
 							}
 
 							session.flush();
